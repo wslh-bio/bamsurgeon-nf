@@ -1,0 +1,62 @@
+,Antimicrobial,Locus,NT,Codon,WT_nt,Alt_nt
+0,Ethambutol,embB,916,306,ATG,CTG
+0,Ethambutol,embB,916,306,ATG,GTG
+0,Ethambutol,embB,918,306,ATG,ATA
+0,Ethambutol,embB,918,306,ATG,ATT
+0,Ethambutol,embB,918,306,ATG,ATC
+0,Ethambutol,embB,916,306,ATG,TTG
+2,Ethambutol,embB,1216,406,GGC,AGC
+2,Ethambutol,embB,1217,406,GGC,GAC
+2,Ethambutol,embB,1217,406,GGC,GCC
+2,Ethambutol,embB,1216,406,GGC,TGC
+3,Ethambutol,embB,1490,497,CAG,CGG
+4,Ethambutol,embB,1061,354,GAC,GCC
+5,Ethambutol,embB,956,319,TAT,TCT
+6,Ethambutol,embC-embA promoter region,-12,-12,C,T
+14,Isoniazid,katG,836,279,GGC,GAC
+15,Isoniazid,katG,944,315,AGC,ATC
+15,Isoniazid,katG,944,315,AGC,AAC
+15,Isoniazid,katG,944,315,AGC,ACC
+15,Isoniazid,katG,945,315,AGC,AGA
+15,Isoniazid,katG,944,315,AGC,ACA
+15,Isoniazid,katG,945,315,AGC,ACA
+15,Isoniazid,katG,944,315,AGC,ACG
+15,Isoniazid,katG,945,315,AGC,ACG
+16,Isoniazid,katG,1574,525,CAG,CCG
+17,Isoniazid,katG,1180,394,ACG,CCG
+17,Isoniazid,katG,1180,394,ACG,GCG
+18,Isoniazid,katG,571,191,TGG,GGG
+19,Isoniazid,katG,362,121,GGC,GAC
+19,Isoniazid,katG,361,121,GGC,AGC
+20,Isoniazid,oxyR-ahpC promoter region,-81,-81,C,T
+21,Isoniazid,mabA-inhA promoter region,-15,-15,C,T
+23,Isoniazid,mabA-inhA promoter region,-8,-8,T,A
+23,Isoniazid,mabA-inhA promoter region,-8,-8,T,C
+25,Isoniazid,mabA-inhA promoter region,-17,-17,G,T
+27,Isoniazid,mabA,609,203,CTG,CTA
+29,Pyrazinamide,pncA promoter region,-11,-11,A,G
+30,Pyrazinamide,pncA,545,182,TTG,TCG
+31,Pyrazinamide,pncA,355,119,TGG,CGG
+32,Pyrazinamide,pncA,169,57,CAC,GAC
+33,Pyrazinamide,pncA,139,47,ACC,GCC
+34,Pyrazinamide,pncA,254,85,CTG,CCG
+35,Rifampin,rpoB,508,170,GTC,TTC
+36,Rifampin,rpoB,1289,430,CTG,CCG
+37,Rifampin,rpoB,1295,432,CAA,CTA
+37,Rifampin,rpoB,1295,432,CAA,CCA
+38,Rifampin,rpoB,1304,435,GAC,GTC
+38,Rifampin,rpoB,1303,435,GAC,TAC
+39,Rifampin,rpoB,1322,441,TCG,TTG
+40,Rifampin,rpoB,1334,445,CAC,CGC
+40,Rifampin,rpoB,1334,445,CAC,CTC
+41,Rifampin,rpoB,1349,450,TCG,TTG
+41,Rifampin,rpoB,1349,450,TCG,TGG
+41,Rifampin,rpoB,1349,450,TCG,TGT
+41,Rifampin,rpoB,1350,450,TCG,TGT
+41,Rifampin,rpoB,1349,450,TCG,TTC
+41,Rifampin,rpoB,1350,450,TCG,TTC
+41,Rifampin,rpoB,1349,450,TCG,TGC
+41,Rifampin,rpoB,1350,450,TCG,TGC
+42,Rifampin,rpoB,1355,452,CTG,CCG
+43,Rifampin,rpoB,1471,491,ATC,TTC
+53,Isoniazid,inhA,280,94,TCG,GCG
