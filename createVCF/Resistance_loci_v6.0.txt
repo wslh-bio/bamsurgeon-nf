@@ -16,9 +16,9 @@
 1471847	1473382	+	rrs	rrs	Streptomycin
 1473658	1476795	+	rrl	rrl	Linezolid
 1673300	1673439	+	intergenic Rv1482c-mabA	mabA-inhA promoter region	Isoniazid/Ethionamide
-1673440	1674183	+	Rv1483	mabA	Isoniazid/Ethionamide
-1674184	1674201	+	intergenic mabA-inhA	mabA-inhA intergenic region	Isoniazid/Ethionamide
-1674202	1675011	+	Rv1484	inhA	Isoniazid/Ethionamide
+1673440	1674183	+	Rv1483	mabA	Isoniazid
+1674184	1674201	+	intergenic mabA-inhA	mabA-inhA promoter region	Isoniazid
+1674202	1675011	+	Rv1484	inhA	Isoniazid
 1917940	1918746	+	Rv1694	tlyA	Aminoglycosides
 2101651	2103042	-	Rv1854c	ndh	Isoniazid
 2103043	2103183	-	intergenic ndh	ndh promoter region	Isoniazid

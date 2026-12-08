@@ -75,8 +75,8 @@ def get_diff_bases(feat):
 
 explode_again[['REF', 'ALT']] = explode_again.apply(get_diff_bases, axis=1)
 
+position_file_counts = {}
 for idx, row in explode_again.iterrows():
-    print(row)
     # Find the matching drug locus row
     matching_locus = drug_loci[drug_loci[4] == row['Locus']]
     if not matching_locus.empty:
@@ -100,10 +100,14 @@ for idx, row in explode_again.iterrows():
     }
     
 
-    vcfnum = genomic_pos
+    file_count = position_file_counts.get(genomic_pos, 1)  
+    print(file_count)
+    position_file_counts[genomic_pos] = file_count + 1
+    suffix = f"_{file_count}" if file_count else ""
+    filename = f"{genomic_pos}{suffix}.vcf"
 
     #  For each line create a vcf file
-    with open((str(genomic_pos) + ".vcf"), "w", newline="", encoding="utf-8") as vcfile:
+    with open(filename, "w", newline="", encoding="utf-8") as vcfile:
         writer = csv.DictWriter(vcfile, fieldnames=vcf_cols)
         writer.writeheader()
         writer.writerow(towrite)
