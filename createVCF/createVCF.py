@@ -25,6 +25,9 @@ args = parser.parse_args()
 # read in HC mutations list 
 hc_list = pd.read_csv(args.high_confidence, sep="\t")
 
+# read in drug loci file
+drug_loci = pd.read_csv(args.genomic_loci, sep="\t", header=None)
+
 # Filter to only validated drugs
 filtered = hc_list[hc_list["Antimicrobial"].isin(drugs) ]
 
@@ -36,8 +39,8 @@ filtered = filtered.drop(columns=hide_cols)
 #multiAllelic = filtered[filtered["NT"].str.contains(",")]
 
 # Convert string into a list.
-filtered['NT'] = filtered['NT'].str.split(",")
-filtered['Alt_nt'] = filtered['Alt_nt'].str.split(",")
+filtered['NT'] = filtered['NT'].apply(lambda x: x.split(",") if isinstance(x, str) else x)
+filtered['Alt_nt'] = filtered['Alt_nt'].apply(lambda x: x.split(",") if isinstance(x, str) else x)
 
 # Explode
 exploded = filtered.explode(['Alt_nt'])
@@ -54,13 +57,26 @@ explode_again = explode_again[
         axis=1,
     )
 ]
-explode_again.to_csv("test_out.csv", sep="\t")
 
 # Generate correct position
 loci = pd.read_csv(args.genomic_loci, sep="\t", header=None)
 drug_loci = loci[loci[5].isin(drugs) ]
 
+def get_diff_bases(feat):
+    ref_diffs = []
+    alt_diffs = []
+
+    #pair up each base position
+    for r_base,a_base in zip(feat['WT_nt'], feat['Alt_nt']): 
+        if r_base != a_base:
+            ref_diffs.append(r_base)
+            alt_diffs.append(a_base)
+    return pd.Series([''.join(ref_diffs), ''.join(alt_diffs)])
+
+explode_again[['REF', 'ALT']] = explode_again.apply(get_diff_bases, axis=1)
+
 for idx, row in explode_again.iterrows():
+    print(row)
     # Find the matching drug locus row
     matching_locus = drug_loci[drug_loci[4] == row['Locus']]
     if not matching_locus.empty:
@@ -73,21 +89,23 @@ for idx, row in explode_again.iterrows():
         genomic_pos = None  # Or handle missing locus appropriately
 
     towrite = {
-    "#CHROM": "NC_000962.3",
-    "POS": genomic_pos,
-    "ID": ".",
-    "REF": row['WT_nt'],
-    "ALT": row['Alt_nt'],
-    "QUAL": ".",
-    "FILTER": "PASS",
-    "INFO": "."}
+        "#CHROM": "NC_000962.3",
+        "POS": genomic_pos,
+        "ID": ".",
+        "REF": row['REF'],
+        "ALT": row['ALT'],
+        "QUAL": ".",
+        "FILTER": "PASS",
+        "INFO": str(row['NT'] + "|" + row['Locus'])
+    }
+    
 
     vcfnum = genomic_pos
 
-
-#  For each line create a vcf file
+    #  For each line create a vcf file
     with open((str(genomic_pos) + ".vcf"), "w", newline="", encoding="utf-8") as vcfile:
-        writer = csv.DictWriter(vcfile, fieldnames= vcf_cols)
+        writer = csv.DictWriter(vcfile, fieldnames=vcf_cols)
         writer.writeheader()
         writer.writerow(towrite)
 
+# is the position the position of the start position or the middle/where the variant is  
