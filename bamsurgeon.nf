@@ -42,6 +42,7 @@ process EXTRACT_REGION {
 
     input:
     tuple val(sample_id), path(subsampled_bam), val(variant_info), val(variant_index)
+    val(coverage)
 
     output:
     tuple val(sample_id), path('*_extracted.sorted.bam'), val(variant_info), val(variant_index), emit: extracted_regions
@@ -54,7 +55,7 @@ process EXTRACT_REGION {
     def pos = variant_info.pos ?: "${variant_info.pos}"
     """
     samtools index ${subsampled_bam}
-    samtools view -b ${subsampled_bam} ${genome}:${start}-${stop} -o ${variant_index}_region_extracted.sorted.bam
+    samtools view -b ${subsampled_bam} ${genome}:${start}-${stop} -o ${sample_id}_${coverage}X_${variant_index}_region_extracted.sorted.bam
     """
 }
 
@@ -92,11 +93,11 @@ process MERGE_REGIONS {
     val coverage
 
     output:
-    tuple val(sample_id), path('*_merged.sorted.bam'), emit: merged_bams
+    tuple val(variant_index), val(sample_id), path('*_merged.sorted.bam'), emit: merged_bams
 
     script:
     """
-    samtools merge -o ${variant_index}_${coverage}X_merged.sorted.bam ${kept} ${extracted}
+    samtools merge -o ${sample_id}_${coverage}X_${variant_index}_merged.sorted.bam ${kept} ${extracted}
     """
 }
 
@@ -128,7 +129,10 @@ process BAMSURGEON {
       -v ${vcf} \\
       -f ${bam} \\
       -r $reference \\
-      -o ${sample_id}_${variant_info}_${coverage}_mutated.bam \\
+      -o ${sample_id}_${variant_index}_${coverage}_mutated.bam \\
+      --mindepth 1 \\
+      --ignorepileup \\
+      --minmutreads 0 \\
       --vaf $vaf \\
       --seed $seed
     """
@@ -137,7 +141,7 @@ process BAMSURGEON {
 workflow {
 
   channel
-    .fromFilePairs( "${params.bam_path}/*.sorted.bam", size: 1, checkIfExists: true)
+    .fromFilePairs( "${params.bam_path}", size: 1, checkIfExists: true)
     .ifEmpty { exit 1, "Cannot find any sorted BAM files in: ${params.bam_path}. Path must not end with /" }
     .set { input_bams_ch }
 
@@ -185,7 +189,7 @@ workflow {
   subsampled_combined_ch = subsampled_bams_ch.combine(csv_info_ch)
   //subsampled_combined_ch.view()
 
-  EXTRACT_REGION(subsampled_combined_ch)
+  EXTRACT_REGION(subsampled_combined_ch, params.coverage)
   extracted_regions_ch = EXTRACT_REGION.out.extracted_regions
   //extracted_regions_ch.view()
 
@@ -199,18 +203,19 @@ workflow {
     tuple(variant_index, sample_1, excluded, kept)
   }
   .set{regions_ch}
-  regions_ch.view()
+  //regions_ch.view()
 
   MERGE_REGIONS(regions_ch,params.coverage)
   merged_bams_ch = MERGE_REGIONS.out.merged_bams
   //merged_bams_ch.view()
 
-  test_ch = merged_bams_ch.join(vcf_ch)
-  test_ch.view()
-  //BAMSURGEON(merged_bams_ch,
-  //  vcf_ch,
-  //  reference_ch,
-  //  params.vaf,
-  //  params.seed
-  //  params.coverage)
+
+  bam_vcf_ch = merged_bams_ch.join(vcf_ch, by: 0)
+  //bam_vcf_ch.view()
+
+  BAMSURGEON(bam_vcf_ch,
+    reference_ch,
+    params.vaf,
+    params.seed,
+    params.coverage)
 }
