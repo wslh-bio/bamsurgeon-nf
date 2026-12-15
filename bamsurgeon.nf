@@ -8,7 +8,7 @@ process VARIANTBAM {
     val coverage
 
     output:
-    tuple val(sample_id), path('*.sam'), emit: subsampled_sams
+    tuple val(sample_id), path('*.sam'), val(coverage), emit: subsampled_sams
 
     script:
     """
@@ -22,11 +22,10 @@ process VARIANTSAM_TO_BAM {
     container "staphb/samtools"
 
     input:
-    tuple val(sample_id), path(subsampled_sam)
-    val coverage
+    tuple val(sample_id), path(subsampled_sam), val(coverage)
 
     output:
-    tuple val(sample_id), path('*.sorted.bam'), emit: subsampled_bams
+    tuple val(sample_id), path('*.sorted.bam'), val(coverage), emit: subsampled_bams
 
     script:
     """
@@ -41,11 +40,18 @@ process EXTRACT_REGION {
     container "staphb/samtools"
 
     input:
-    tuple val(sample_id), path(subsampled_bam), val(variant_info), val(variant_index)
-    val(coverage)
+    tuple val(sample_id), 
+      path(subsampled_bam), 
+      val(coverage), 
+      val(variant_info), 
+      val(variant_index)
 
     output:
-    tuple val(sample_id), path('*_extracted.sorted.bam'), val(variant_info), val(variant_index), emit: extracted_regions
+    tuple val(sample_id), 
+      path('*_extracted.sorted.bam'), 
+      val(coverage), 
+      val(variant_info), 
+      val(variant_index), emit: extracted_regions
 
     script:
     def genome = variant_info.genome ?: "${variant_info.genome}"
@@ -68,7 +74,11 @@ process EXCLUDE_REGIONS {
     tuple val(sample_id), path(bam), val(variant_info), val(variant_index)
 
     output:
-    tuple val(sample_id), path('*_excluded.bam'), val(variant_info), val(variant_index), emit: kept_regions
+    tuple val(sample_id), 
+      path('*_excluded.bam'), 
+      val(variant_info), 
+      val(variant_index), emit: kept_regions
+
     path('*.bed'), emit: bed_files
 
     script:
@@ -89,11 +99,17 @@ process MERGE_REGIONS {
     container "staphb/samtools"
 
     input:
-    tuple val(variant_index), val(sample_id), path(kept), path(extracted) 
-    val coverage
+    tuple val(variant_index), 
+      val(sample_id), 
+      path(kept), 
+      path(extracted), 
+      val(coverage)
 
     output:
-    tuple val(variant_index), val(sample_id), path('*_merged.sorted.bam'), emit: merged_bams
+    tuple val(variant_index), 
+      val(sample_id), 
+      path('*_merged.sorted.bam'), 
+      val(coverage), emit: merged_bams
 
     script:
     """
@@ -110,14 +126,17 @@ process BAMSURGEON {
     container "quay.io/wslh-bioinformatics/bamsurgeon:1.4.1"
 
     input:
-    tuple val(variant_index), val(sample_id), path(bam), path(vcf)
+    tuple val(variant_index), val(sample_id), path(bam), val(coverage), path(vcf)
     path reference
     val vaf
     val seed
-    val coverage
 
     output:
-    tuple val(variant_index), val(sample_id), path('*mutated*'), emit: mutated_bams
+    tuple val(variant_index), 
+      val(sample_id), 
+      path('*_mutated.bam'), 
+      val(coverage), 
+      val(vaf), emit: mutated_bams
 
     script:
     """
@@ -126,10 +145,10 @@ process BAMSURGEON {
     bwa index $reference
 
     bamsurgeon -p $task.cpus \\
-      -v ${vcf} \\
+      -v ${vcf[0]} \\
       -f ${bam} \\
       -r $reference \\
-      -o ${sample_id}_${variant_index}_${coverage}_mutated.bam \\
+      -o ${sample_id}_${variant_index}_${coverage}X_${vaf}_mutated.bam \\
       --mindepth 1 \\
       --ignorepileup \\
       --minmutreads 0 \\
@@ -137,6 +156,26 @@ process BAMSURGEON {
       --seed $seed
     """
 }
+
+process EXTRACT_FASTQS {
+    label 'process_single'
+
+    container "staphb/bbtools"
+
+    input:
+    tuple val(variant_index), val(sample_id), path(bam), val(coverage), val(vaf)
+
+    output:
+    path('*mutated*'), emit: mutated_fastqs
+
+    script:
+    """
+    reformat.sh in=${bam} \\
+      out1=${sample_id}_${variant_index}_${coverage}X_${vaf}_mutated_R1.fastq.gz \\
+      out2=${sample_id}_${variant_index}_${coverage}X_${vaf}_mutated_R2.fastq.gz 
+    """
+}
+
 
 workflow {
 
@@ -182,40 +221,62 @@ workflow {
   subsampled_sams_ch = VARIANTBAM.out.subsampled_sams
   //subsampled_sams_ch.view()
 
-  VARIANTSAM_TO_BAM(subsampled_sams_ch,params.coverage)
+  VARIANTSAM_TO_BAM(subsampled_sams_ch)
   subsampled_bams_ch = VARIANTSAM_TO_BAM.out.subsampled_bams
   //subsampled_bams_ch.view()
 
   subsampled_combined_ch = subsampled_bams_ch.combine(csv_info_ch)
   //subsampled_combined_ch.view()
 
-  EXTRACT_REGION(subsampled_combined_ch, params.coverage)
+
+  EXTRACT_REGION(subsampled_combined_ch)
   extracted_regions_ch = EXTRACT_REGION.out.extracted_regions
-  //extracted_regions_ch.view()
+ // extracted_regions_ch.view()
+
+  extracted_regions_ch
+  .map {
+    sample, bam, cov, variant_info, variant_index ->
+    tuple(sample, bam, cov, variant_index, variant_info)
+  }
+  .set{extracted_regions_map_ch}
+
+ // extracted_regions_map_ch.view()
 
   EXCLUDE_REGIONS(bams_combined_ch)
   kept_regions_ch = EXCLUDE_REGIONS.out.kept_regions
-  //kept_regions_ch.view()
+//  kept_regions_ch.view()
 
-  kept_regions_ch.join(extracted_regions_ch, by:[3])
+  kept_regions_ch.join(extracted_regions_map_ch, by:[3])
   .map {
-    variant_index, sample_1, excluded, variant_info_1, sample_2, kept, variant_info_2 ->
-    tuple(variant_index, sample_1, excluded, kept)
+    variant_index, 
+      sample_1, 
+      kept, 
+      variant_info_1, 
+      sample_2, 
+      extracted, 
+      cov, 
+      variant_info_2 ->
+    tuple(variant_index, sample_1, kept, extracted, cov)
   }
   .set{regions_ch}
   //regions_ch.view()
 
-  MERGE_REGIONS(regions_ch,params.coverage)
+  MERGE_REGIONS(regions_ch)
   merged_bams_ch = MERGE_REGIONS.out.merged_bams
   //merged_bams_ch.view()
-
 
   bam_vcf_ch = merged_bams_ch.join(vcf_ch, by: 0)
   //bam_vcf_ch.view()
 
   BAMSURGEON(bam_vcf_ch,
-    reference_ch,
-    params.vaf,
-    params.seed,
-    params.coverage)
+  reference_ch.first(),
+  params.vaf,
+  params.seed)
+
+  mutated_bams_ch = BAMSURGEON.out.mutated_bams
+  mutated_bams_ch.view()
+
+  EXTRACT_FASTQS(mutated_bams_ch)
+  mutated_fastqs_ch = EXTRACT_FASTQS.out.mutated_fastqs
+  mutated_fastqs_ch.view()
 }
