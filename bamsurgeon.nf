@@ -54,7 +54,7 @@ process EXTRACT_REGION {
     def pos = variant_info.pos ?: "${variant_info.pos}"
     """
     samtools index ${subsampled_bam}
-    samtools view -b ${subsampled_bam} ${genome}:${start}-${stop} -o ${variant_index[0]}_region_extracted.sorted.bam
+    samtools view -b ${subsampled_bam} ${genome}:${start}-${stop} -o ${variant_index}_region_extracted.sorted.bam
     """
 }
 
@@ -77,8 +77,8 @@ process EXCLUDE_REGIONS {
     def info = variant_info.info ?: "${variant_info.info}"
     def pos = variant_info.pos ?: "${variant_info.pos}"
     """
-    echo -e "${genome}\\t${start}\\t${stop}" > ${variant_index[0]}.bed
-    samtools view -b -L ${variant_index[0]}.bed -U ${sample_id}_${variant_index[0]}_region_excluded.bam ${bam} > /dev/null
+    echo -e "${genome}\\t${start}\\t${stop}" > ${variant_index}.bed
+    samtools view -b -L ${variant_index}.bed -U ${sample_id}_${variant_index}_region_excluded.bam ${bam} > /dev/null
     """
 }
 
@@ -88,20 +88,15 @@ process MERGE_REGIONS {
     container "staphb/samtools"
 
     input:
-    tuple val(sample_id), path(kept), path(extracted), val(variant_info), val(variant_index)
+    tuple val(variant_index), val(sample_id), path(kept), path(extracted) 
     val coverage
 
     output:
     tuple val(sample_id), path('*_merged.sorted.bam'), emit: merged_bams
 
     script:
-    def genome = variant_info.genome ?: "${variant_info.genome}"
-    def start = variant_info.start ?: "${variant_info.start}"
-    def stop = variant_info.stop ?: "${variant_info.stop}"
-    def info = variant_info.info ?: "${variant_info.info}"
-    def pos = variant_info.pos ?: "${variant_info.pos}"
     """
-    samtools merge -o ${variant_index[0]}_${coverage}X_merged.sorted.bam ${kept} ${extracted}
+    samtools merge -o ${variant_index}_${coverage}X_merged.sorted.bam ${kept} ${extracted}
     """
 }
 
@@ -114,15 +109,14 @@ process BAMSURGEON {
     container "quay.io/wslh-bioinformatics/bamsurgeon:1.4.1"
 
     input:
-    tuple val(sample_id), path(bam)
-    path vcf
+    tuple val(variant_index), val(sample_id), path(bam), path(vcf)
     path reference
-    val max_depth
     val vaf
     val seed
+    val coverage
 
     output:
-    tuple val(sample_id), path('*mutated*'), emit: mutated_bams
+    tuple val(variant_index), val(sample_id), path('*mutated*'), emit: mutated_bams
 
     script:
     """
@@ -131,10 +125,10 @@ process BAMSURGEON {
     bwa index $reference
 
     bamsurgeon -p $task.cpus \\
-      -v $vcf \\
-      -f ${bam[0]} \\
+      -v ${vcf} \\
+      -f ${bam} \\
       -r $reference \\
-      -o ${sample_id}_mutated.bam \\
+      -o ${sample_id}_${variant_info}_${coverage}_mutated.bam \\
       --vaf $vaf \\
       --seed $seed
     """
@@ -148,8 +142,8 @@ workflow {
     .set { input_bams_ch }
 
   channel
-    .fromPath( "${params.vcf}/*.vcf", checkIfExists: true)
-    .ifEmpty { exit 1, "Cannot find VCF file in: ${params.vcf}." }
+    .fromFilePairs( "${params.vcf}/*.vcf", size: 1, checkIfExists: true)
+    .ifEmpty { exit 1, "Cannot find VCF files in: ${params.vcf}. Path must not end with /" }
     .set { vcf_ch }
 
   channel
@@ -173,7 +167,7 @@ workflow {
                     pos: row.POS,
                     info: row.INFO
                 ]
-                def index = [row.SITE]
+                def index = row.SITE
               return [variant_info, index]
           }
 
@@ -202,17 +196,21 @@ workflow {
   kept_regions_ch.join(extracted_regions_ch, by:[3])
   .map {
     variant_index, sample_1, excluded, variant_info_1, sample_2, kept, variant_info_2 ->
-    tuple(sample_1, excluded, kept, variant_info_1, variant_index)
+    tuple(variant_index, sample_1, excluded, kept)
   }
   .set{regions_ch}
   regions_ch.view()
 
   MERGE_REGIONS(regions_ch,params.coverage)
   merged_bams_ch = MERGE_REGIONS.out.merged_bams
-  
-  BAMSURGEON(merged_bams_ch,
-    vcf_ch,
-    reference_ch,
-    params.vaf,
-    params.seed)
+  //merged_bams_ch.view()
+
+  test_ch = merged_bams_ch.join(vcf_ch)
+  test_ch.view()
+  //BAMSURGEON(merged_bams_ch,
+  //  vcf_ch,
+  //  reference_ch,
+  //  params.vaf,
+  //  params.seed
+  //  params.coverage)
 }
