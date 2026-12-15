@@ -88,7 +88,7 @@ for idx, row in explode_again.iterrows():
     else:
         genomic_pos = None  # Or handle missing locus appropriately
 
-    file_count = position_file_counts.get(genomic_pos, 1)  s
+    file_count = position_file_counts.get(genomic_pos, 1) 
     position_file_counts[genomic_pos] = file_count + 1
     suffix = f"_{file_count}" if file_count else ""
     filename = f"{genomic_pos}{suffix}.vcf"
