@@ -88,6 +88,11 @@ for idx, row in explode_again.iterrows():
     else:
         genomic_pos = None  # Or handle missing locus appropriately
 
+    file_count = position_file_counts.get(genomic_pos, 1)  s
+    position_file_counts[genomic_pos] = file_count + 1
+    suffix = f"_{file_count}" if file_count else ""
+    filename = f"{genomic_pos}{suffix}.vcf"
+
     towrite = {
         "#CHROM": "NC_000962.3",
         "POS": genomic_pos,
@@ -96,20 +101,12 @@ for idx, row in explode_again.iterrows():
         "ALT": row['ALT'],
         "QUAL": ".",
         "FILTER": "PASS",
-        "INFO": str(row['NT'] + "|" + row['Locus'])
+        "INFO": str(row['NT'] + "_" + row['Locus'] + "_" + str(genomic_pos) + str(suffix))
     }
-    
-
-    file_count = position_file_counts.get(genomic_pos, 1)  
-    print(file_count)
-    position_file_counts[genomic_pos] = file_count + 1
-    suffix = f"_{file_count}" if file_count else ""
-    filename = f"{genomic_pos}{suffix}.vcf"
-
     #  For each line create a vcf file
     with open(filename, "w", newline="", encoding="utf-8") as vcfile:
         writer = csv.DictWriter(vcfile, fieldnames=vcf_cols)
         writer.writeheader()
         writer.writerow(towrite)
 
-# is the position the position of the start position or the middle/where the variant is  
+# is the position the position of the start position or the middle/where the variant is 
