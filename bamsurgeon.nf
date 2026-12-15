@@ -92,7 +92,7 @@ process MERGE_REGIONS {
     val coverage
 
     output:
-    tuple val(sample_id), path('*_merged.sorted.bam'), emit: subsampled_bams
+    tuple val(sample_id), path('*_merged.sorted.bam'), emit: merged_bams
 
     script:
     def genome = variant_info.genome ?: "${variant_info.genome}"
@@ -208,6 +208,7 @@ workflow {
   regions_ch.view()
 
   MERGE_REGIONS(regions_ch,params.coverage)
+  merged_bams_ch = MERGE_REGIONS.out.merged_bams
   
   BAMSURGEON(merged_bams_ch,
     vcf_ch,
