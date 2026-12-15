@@ -1,3 +1,6 @@
+/*
+ * Define the `VARIANTBAM` process that subsamples input bam to specified coverage
+ */
 process VARIANTBAM {
     label 'process_single'
 
@@ -16,6 +19,9 @@ process VARIANTBAM {
     """
 }
 
+/*
+ * Define the `VARIANTSAM_TO_BAM` process that converts subsampled SAM to BAM and sorts
+ */
 process VARIANTSAM_TO_BAM {
     label 'process_single'
 
@@ -34,7 +40,10 @@ process VARIANTSAM_TO_BAM {
     """
 }
 
-process EXTRACT_REGION {
+/*
+ * Define the `EXTRACT_REGIONS` process that extracts variant region from subsampled BAM
+ */
+process EXTRACT_REGIONS {
     label 'process_single'
 
     container "staphb/samtools"
@@ -65,6 +74,9 @@ process EXTRACT_REGION {
     """
 }
 
+/*
+ * Define the `EXCLUDE_REGIONS` process that removes variant region from input BAM
+ */
 process EXCLUDE_REGIONS {
     label 'process_single'
 
@@ -93,6 +105,9 @@ process EXCLUDE_REGIONS {
     """
 }
 
+/*
+ * Define the `MERGE_REGIONS` process that merges BAMs
+ */
 process MERGE_REGIONS {
     label 'process_single'
 
@@ -157,6 +172,9 @@ process BAMSURGEON {
     """
 }
 
+/*
+ * Define the `EXTRACT_FASTQS` process that converts mutated BAMs to FASTQs
+ */
 process EXTRACT_FASTQS {
     label 'process_single'
 
@@ -228,9 +246,8 @@ workflow {
   subsampled_combined_ch = subsampled_bams_ch.combine(csv_info_ch)
   //subsampled_combined_ch.view()
 
-
-  EXTRACT_REGION(subsampled_combined_ch)
-  extracted_regions_ch = EXTRACT_REGION.out.extracted_regions
+  EXTRACT_REGIONS(subsampled_combined_ch)
+  extracted_regions_ch = EXTRACT_REGIONS.out.extracted_regions
  // extracted_regions_ch.view()
 
   extracted_regions_ch
@@ -274,9 +291,9 @@ workflow {
   params.seed)
 
   mutated_bams_ch = BAMSURGEON.out.mutated_bams
-  mutated_bams_ch.view()
+  //mutated_bams_ch.view()
 
   EXTRACT_FASTQS(mutated_bams_ch)
   mutated_fastqs_ch = EXTRACT_FASTQS.out.mutated_fastqs
-  mutated_fastqs_ch.view()
+  //mutated_fastqs_ch.view()
 }
