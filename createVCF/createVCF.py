@@ -82,7 +82,7 @@ for idx, row in explode_again.iterrows():
     if not matching_locus.empty:
         strand = matching_locus.iloc[0, 2]
         if strand == "+":
-            genomic_pos = matching_locus.iloc[0, 0] + int(row['NT']) -1   
+            genomic_pos = matching_locus.iloc[0, 0] + int(row['NT']) - 1  
         else:
             genomic_pos = matching_locus.iloc[0, 1] - int(row['NT']) + 1
     else:
@@ -92,6 +92,9 @@ for idx, row in explode_again.iterrows():
     position_file_counts[genomic_pos] = file_count + 1
     suffix = f"_{file_count}" if file_count else ""
     filename = f"{genomic_pos}{suffix}.vcf"
+
+
+    # Need to add      "#fileformat=VCFv4.2" as the column on top of the other columns. 
 
     towrite = {
         "#CHROM": "NC_000962.3",
@@ -105,8 +108,10 @@ for idx, row in explode_again.iterrows():
     }
     #  For each line create a vcf file
     with open(filename, "w", newline="", encoding="utf-8") as vcfile:
-        writer = csv.DictWriter(vcfile, fieldnames=vcf_cols)
+        vcfile.write("##fileformat=VCFv4.2\n")
+        writer = csv.DictWriter(vcfile, fieldnames=vcf_cols, delimiter="\t") # Adding tab delimiter to this vcf file. 
         writer.writeheader()
         writer.writerow(towrite)
 
 # is the position the position of the start position or the middle/where the variant is 
+# Maybe write a part of the script where it also writes a Csv with the additional row.. ?
