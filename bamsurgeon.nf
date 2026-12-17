@@ -140,6 +140,8 @@ process BAMSURGEON {
 
     container "quay.io/wslh-bioinformatics/bamsurgeon:1.4.1"
 
+    tag "Bamsurgeon on $variant_index"
+
     input:
     tuple val(variant_index), val(sample_id), path(bam), val(coverage), path(vcf)
     path reference
@@ -190,8 +192,8 @@ process EXTRACT_FASTQS {
     script:
     """
     reformat.sh in=${bam} \\
-      out1=${sample_id}_${variant_index}_${coverage}X_${vaf}_mutated_R1.fastq.gz \\
-      out2=${sample_id}_${variant_index}_${coverage}X_${vaf}_mutated_R2.fastq.gz 
+      out1=${sample_id}-${coverage}X-${vaf}-${variant_index}_mutated_R1.fastq.gz \\
+      out2=${sample_id}-${coverage}X-${vaf}-${variant_index}_mutated_R2.fastq.gz 
     """
 }
 
