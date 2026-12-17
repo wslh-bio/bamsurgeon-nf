@@ -168,7 +168,7 @@ process BAMSURGEON {
       --ignorepileup \\
       --minmutreads 0 \\
       --vaf $vaf \\
-      --coverdiff .5 \\
+      --coverdiff .2 \\
       --seed $seed
     """
 }
