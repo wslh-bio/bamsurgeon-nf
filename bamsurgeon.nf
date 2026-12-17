@@ -191,9 +191,11 @@ process EXTRACT_FASTQS {
 
     script:
     """
+    var=${variant_index}
+    test=\$(echo "\${var//_/-}")
     reformat.sh in=${bam} \\
-      out1=${sample_id}-${coverage}X-${vaf}-${variant_index}-mutated_R1.fastq.gz \\
-      out2=${sample_id}-${coverage}X-${vaf}-${variant_index}-mutated_R2.fastq.gz 
+      out1=${sample_id}-${coverage}X-${vaf}-\$test-mutated_R1.fastq.gz \\
+      out2=${sample_id}-${coverage}X-${vaf}-\$test-mutated_R2.fastq.gz 
     """
 }
 
