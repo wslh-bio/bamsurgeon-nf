@@ -1,0 +1,9 @@
+.nextflow*
+work/
+params*
+*.html
+*.bam
+*.bed
+*.txt
+results/*
+bams/*

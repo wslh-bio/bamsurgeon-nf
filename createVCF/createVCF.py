@@ -63,30 +63,58 @@ loci = pd.read_csv(args.genomic_loci, sep="\t", header=None)
 drug_loci = loci[loci[5].isin(drugs) ]
 
 def get_diff_bases(feat):
-    ref_diffs = []
-    alt_diffs = []
+    wt = str(feat['WT_nt'])
+    alt = str(feat['Alt_nt'])
 
-    #pair up each base position
-    for r_base,a_base in zip(feat['WT_nt'], feat['Alt_nt']): 
+    # NT is the nucleotide position within the gene
+    nt = int(feat['NT'])
+
+    # Find the first position of the codon
+    codon_start = nt - ((nt - 1) % len(wt))
+
+    variants = []
+
+    for i, (r_base, a_base) in enumerate(zip(wt, alt)):
         if r_base != a_base:
-            ref_diffs.append(r_base)
-            alt_diffs.append(a_base)
-    return pd.Series([''.join(ref_diffs), ''.join(alt_diffs)])
+            variants.append({
+                'gene_pos': codon_start + i,
+                'REF': r_base,
+                'ALT': a_base
+            })
 
-explode_again[['REF', 'ALT']] = explode_again.apply(get_diff_bases, axis=1)
+    return variants
+
+#explode_again[['REF', 'ALT']] = explode_again.apply(get_diff_bases, axis=1)
 
 position_file_counts = {}
 for idx, row in explode_again.iterrows():
     # Find the matching drug locus row
     matching_locus = drug_loci[drug_loci[4] == row['Locus']]
-    if not matching_locus.empty:
-        strand = matching_locus.iloc[0, 2]
+    
+    if matching_locus.empty:
+        continue
+
+    strand = matching_locus.iloc[0, 2]
+    variants = get_diff_bases(row)
+
+    for variant in variants:
+        gene_pos = variant['gene_pos']
         if strand == "+":
-            genomic_pos = matching_locus.iloc[0, 0] + int(row['NT']) - 1  
+            genomic_pos = matching_locus.iloc[0, 0] + int(row['NT']) - 1
+            ref = variant['REF']
+            alt = variant['ALT']  
         else:
             genomic_pos = matching_locus.iloc[0, 1] - int(row['NT']) + 1
-    else:
-        genomic_pos = None  # Or handle missing locus appropriately
+                # Reverse complement for negative strand
+            complement = {
+                    'A': 'T',
+                    'T': 'A',
+                    'C': 'G',
+                    'G': 'C'
+                }
+
+            ref = complement[variant['REF']]
+            alt = complement[variant['ALT']]
 
     file_count = position_file_counts.get(genomic_pos, 1) 
     position_file_counts[genomic_pos] = file_count + 1
@@ -100,11 +128,11 @@ for idx, row in explode_again.iterrows():
         "#CHROM": "NC_000962.3",
         "POS": genomic_pos,
         "ID": ".",
-        "REF": row['REF'],
-        "ALT": row['ALT'],
+        "REF": ref,
+        "ALT": alt,
         "QUAL": ".",
         "FILTER": "PASS",
-        "INFO": str(row['NT'] + "_" + row['Locus'] + "_" + str(genomic_pos) + str(suffix))
+        "INFO": f"{gene_pos}_{row['Locus']}_{genomic_pos}"
     }
     #  For each line create a vcf file
     with open(filename, "w", newline="", encoding="utf-8") as vcfile:

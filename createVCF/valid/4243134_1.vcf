@@ -1,3 +1,3 @@
 ##fileformat=VCFv4.2
 #CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
-NC_000962.3	4243134	.	C	T	.	PASS	-12_embC-embA promoter region_4243134_1
+NC_000962.3	4243134	.	C	T	.	PASS	-12_embC-embA promoter region_4243134
