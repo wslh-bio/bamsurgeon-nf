@@ -1,78 +1,74 @@
 /*
- * Define the `VARIANTBAM` process that subsamples input bam to specified coverage
+ * Define the `EXTRACT_AND_SUBSAMPLE` process that subsamples and extracts variant region from input BAM
  */
-process VARIANTBAM {
+process EXTRACT_AND_SUBSAMPLE {
     label 'process_single'
 
-    container "quay.io/wslh-bioinformatics/variantbam:1.4.4a"
+    container "staphb/samtools"
+
+    tag "Subsampling $sample_id at $variant_index using Samtools"
 
     input:
-    tuple val(sample_id), path(bam)
+    tuple val(sample_id), path(bam), val(variant_info), val(variant_index)
     val coverage
-
-    output:
-    tuple val(sample_id), path('*.sam'), val(coverage), emit: subsampled_sams
-
-    script:
-    """
-    variant ${bam} -m ${coverage} -o ${sample_id}_${coverage}X.sam -v
-    """
-}
-
-/*
- * Define the `VARIANTSAM_TO_BAM` process that converts subsampled SAM to BAM and sorts
- */
-process VARIANTSAM_TO_BAM {
-    label 'process_single'
-
-    container "staphb/samtools"
-
-    input:
-    tuple val(sample_id), path(subsampled_sam), val(coverage)
-
-    output:
-    tuple val(sample_id), path('*.sorted.bam'), val(coverage), emit: subsampled_bams
-
-    script:
-    """
-    samtools view -b -o ${sample_id}_${coverage}X.bam ${subsampled_sam}
-    samtools sort -o ${sample_id}_${coverage}X.sorted.bam ${sample_id}_${coverage}X.bam
-    """
-}
-
-/*
- * Define the `EXTRACT_REGIONS` process that extracts variant region from subsampled BAM
- */
-process EXTRACT_REGIONS {
-    label 'process_single'
-
-    container "staphb/samtools"
-
-    input:
-    tuple val(sample_id), 
-      path(subsampled_bam), 
-      val(coverage), 
-      val(variant_info), 
-      val(variant_index)
+    val seed
 
     output:
     tuple val(sample_id), 
       path('*_extracted.sorted.bam'), 
       val(coverage), 
-      val(variant_info), 
-      val(variant_index), emit: extracted_regions
+      val(variant_index), 
+      val(variant_info), emit: extracted_regions
+    path('*.tsv'), emit: cov_tsvs
 
     script:
     def genome = variant_info.genome ?: "${variant_info.genome}"
-    def start = variant_info.start ?: "${variant_info.start}"
-    def stop = variant_info.stop ?: "${variant_info.stop}"
-    def info = variant_info.info ?: "${variant_info.info}"
     def pos = variant_info.pos ?: "${variant_info.pos}"
     """
-    samtools index ${subsampled_bam}
-    samtools view -b ${subsampled_bam} ${genome}:${start}-${stop} -o ${sample_id}_${coverage}X_${variant_index}_region_extracted.sorted.bam
+    GENOME=${genome}
+    REGION=${pos}
+    SEED=${seed}
+
+    samtools index ${bam}
+    STARTING_DEPTH_FLOAT=\$(samtools depth -r ${genome}:${pos}-${pos} ${bam} | awk '{sum+=\$3} END {printf "%.1f", sum}')
+    STARTING_DEPTH_INT=\${STARTING_DEPTH_FLOAT%.*}
+
+    FRAC=\$(samtools depth -r ${genome}:${pos}-${pos} ${bam} | awk -v t=${coverage} '{sum+=\$3} END {printf "%.2f", t/sum}' | sed 's/^0//')
+    samtools view -b -s ${seed}\${FRAC} ${bam} ${genome}:${pos}-${pos} > ${sample_id}_${variant_index}.sorted.bam
+
+    samtools index ${sample_id}_${variant_index}.sorted.bam
+    ACTUAL_DEPTH_FLOAT=\$(samtools depth -r ${genome}:${pos}-${pos} ${sample_id}_${variant_index}.sorted.bam | awk '{sum+=\$3} END {printf "%.1f", sum}')
+    ACTUAL_DEPTH_INT=\${ACTUAL_DEPTH_FLOAT%.*}
+
+    mv ${sample_id}_${variant_index}.sorted.bam ${sample_id}_${variant_index}_extracted.sorted.bam
+
+    echo -e "${sample_id}\\t${variant_index}\\t\$STARTING_DEPTH_INT\\t${coverage}\\t\$ACTUAL_DEPTH_INT" > ${sample_id}_${variant_index}_samtools_results.tsv
     """
 }
+
+process COVERAGE_RESULTS {
+    label 'process_single'
+
+    container "staphb/samtools"
+
+    tag "Writing results to tsv"
+
+    input:
+    path(tsv)
+    val(coverage)
+
+    output:
+    path('*coverage_results.tsv'), emit: final_tsv
+
+    script:
+    """
+    cat *.tsv > variant_tsvs.tsv
+    echo -e "Sample\\tVariant\\tStarting Coverage\\tTarget Coverage\\tActual Coverage" > header.tsv
+    cat header.tsv variant_tsvs.tsv > ${coverage}X_coverage_results.tsv
+    """
+}
+
+
 
 /*
  * Define the `EXCLUDE_REGIONS` process that removes variant region from input BAM
@@ -81,6 +77,8 @@ process EXCLUDE_REGIONS {
     label 'process_single'
 
     container "staphb/samtools"
+
+    tag "Removing $variant_index in sample $sample_id using Samtools"
 
     input:
     tuple val(sample_id), path(bam), val(variant_info), val(variant_index)
@@ -91,16 +89,12 @@ process EXCLUDE_REGIONS {
       val(variant_info), 
       val(variant_index), emit: kept_regions
 
-    path('*.bed'), emit: bed_files
-
     script:
     def genome = variant_info.genome ?: "${variant_info.genome}"
-    def start = variant_info.start ?: "${variant_info.start}"
-    def stop = variant_info.stop ?: "${variant_info.stop}"
     def info = variant_info.info ?: "${variant_info.info}"
     def pos = variant_info.pos ?: "${variant_info.pos}"
     """
-    echo -e "${genome}\\t${start}\\t${stop}" > ${variant_index}.bed
+    echo -e "${genome}\\t${pos}\\t${pos}" > ${variant_index}.bed
     samtools view -b -L ${variant_index}.bed -U ${sample_id}_${variant_index}_region_excluded.bam ${bam} > /dev/null
     """
 }
@@ -112,6 +106,8 @@ process MERGE_REGIONS {
     label 'process_single'
 
     container "staphb/samtools"
+
+    tag "Merging BAMs using Samtools"
 
     input:
     tuple val(variant_index), 
@@ -140,7 +136,7 @@ process BAMSURGEON {
 
     container "quay.io/wslh-bioinformatics/bamsurgeon:1.4.1"
 
-    tag "Bamsurgeon on $variant_index"
+    tag "Running Bamsurgeon on $variant_index"
 
     input:
     tuple val(variant_index), val(sample_id), path(bam), val(coverage), path(vcf)
@@ -182,6 +178,8 @@ process EXTRACT_FASTQS {
     label 'process_single'
 
     container "staphb/bbtools"
+
+    tag "Extracting FASTQs from subsampled BAM"
 
     input:
     tuple val(variant_index), val(sample_id), path(bam), val(coverage), val(vaf)
@@ -230,8 +228,6 @@ workflow {
                 // Scripting for data transformation
                 def variant_info = [
                     genome: row.CHROM,
-                    start: row.SUBSAMPLE_START,
-                    stop: row.SUBSAMPLE_STOP,
                     pos: row.POS,
                     info: row.INFO
                 ]
@@ -242,35 +238,21 @@ workflow {
   bams_combined_ch = input_bams_ch.combine(csv_info_ch)
   //bams_combined_ch.view()
 
-  VARIANTBAM(input_bams_ch,params.coverage)
-  subsampled_sams_ch = VARIANTBAM.out.subsampled_sams
-  //subsampled_sams_ch.view()
+  EXTRACT_AND_SUBSAMPLE(bams_combined_ch,
+  params.coverage,
+  params.seed)
 
-  VARIANTSAM_TO_BAM(subsampled_sams_ch)
-  subsampled_bams_ch = VARIANTSAM_TO_BAM.out.subsampled_bams
-  //subsampled_bams_ch.view()
+  extracted_regions_ch = EXTRACT_AND_SUBSAMPLE.out.extracted_regions
+  //extracted_regions_ch.view()
+  coverage_tsv_ch = EXTRACT_AND_SUBSAMPLE.out.cov_tsvs.collect()
 
-  subsampled_combined_ch = subsampled_bams_ch.combine(csv_info_ch)
-  //subsampled_combined_ch.view()
-
-  EXTRACT_REGIONS(subsampled_combined_ch)
-  extracted_regions_ch = EXTRACT_REGIONS.out.extracted_regions
- // extracted_regions_ch.view()
-
-  extracted_regions_ch
-  .map {
-    sample, bam, cov, variant_info, variant_index ->
-    tuple(sample, bam, cov, variant_index, variant_info)
-  }
-  .set{extracted_regions_map_ch}
-
- // extracted_regions_map_ch.view()
+  COVERAGE_RESULTS(coverage_tsv_ch,params.coverage)
 
   EXCLUDE_REGIONS(bams_combined_ch)
   kept_regions_ch = EXCLUDE_REGIONS.out.kept_regions
-//  kept_regions_ch.view()
+  //kept_regions_ch.view()
 
-  kept_regions_ch.join(extracted_regions_map_ch, by:[3])
+  kept_regions_ch.join(extracted_regions_ch, by:[3])
   .map {
     variant_index, 
       sample_1, 
@@ -298,9 +280,10 @@ workflow {
   params.seed)
 
   mutated_bams_ch = BAMSURGEON.out.mutated_bams
-  //mutated_bams_ch.view()
+  //mutated_bams_ch.view() 
 
   EXTRACT_FASTQS(mutated_bams_ch)
   mutated_fastqs_ch = EXTRACT_FASTQS.out.mutated_fastqs
   //mutated_fastqs_ch.view()
+
 }
