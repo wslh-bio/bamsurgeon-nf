@@ -30,26 +30,26 @@ process EXTRACT_AND_SUBSAMPLE {
     OUT=${sample_id}_${variant_index}
 
     samtools index ${bam}
-    STARTING_DEPTH_INT=\$(samtools depth -r ${genome}:${pos}-${pos} ${bam} | awk '{sum+=\$3} END {printf "%d", sum}')
+    STARTING_DEPTH_INT=\$(samtools depth -G 0xF04 -r ${genome}:${pos}-${pos} ${bam} | awk '{sum+=\$3} END {printf "%d", sum}')
 
     if [ "\$STARTING_DEPTH_INT" -le "\$TARGET" ]; then
       echo "WARNING: starting depth (\$STARTING_DEPTH_INT) <= target (\$TARGET) at ${genome}:${pos}; keeping all reads" >&2
-      samtools view -b ${bam} ${genome}:${pos}-${pos} > \${OUT}.sorted.bam
+      samtools view -b -F 0xF04 ${bam} ${genome}:${pos}-${pos} > \${OUT}.sorted.bam
     else
-      # Reads overlapping the site, with the same filters as samtools depth (unmapped, secondary, QC-fail, duplicates);
-      # count is the number of mates overlapping the site (1 or 2) so pair weights are respected
-      samtools view -F 0x704 ${bam} ${genome}:${pos}-${pos} | cut -f1 | sort | uniq -c | awk '{print \$2, \$1}' > read_counts.txt
+      # Reads overlapping the site, ignoring unmapped, secondary, supplementary, QC-fail and duplicate records
+      # (bamsurgeon drops non-primary reads); count is the number of mates overlapping the site (1 or 2) so pair weights are respected
+      samtools view -F 0xF04 ${bam} ${genome}:${pos}-${pos} | cut -f1 | sort | uniq -c | awk '{print \$2, \$1}' > read_counts.txt
 
       # Shuffle deterministically, then take reads until the target depth is reached exactly
       awk -v s=\$SEED 'BEGIN{srand(s)} {print rand(), \$1, \$2}' read_counts.txt \\
         | sort -k1,1g \\
         | awk -v t=\$TARGET '{if (tot + \$3 <= t) {print \$2; tot += \$3}}' > selected_names.txt
 
-      samtools view -b -N selected_names.txt ${bam} ${genome}:${pos}-${pos} > \${OUT}.sorted.bam
+      samtools view -b -F 0xF04 -N selected_names.txt ${bam} ${genome}:${pos}-${pos} > \${OUT}.sorted.bam
     fi
 
     samtools index \${OUT}.sorted.bam
-    ACTUAL_DEPTH_INT=\$(samtools depth -r ${genome}:${pos}-${pos} \${OUT}.sorted.bam | awk '{sum+=\$3} END {printf "%d", sum}')
+    ACTUAL_DEPTH_INT=\$(samtools depth -G 0xF04 -r ${genome}:${pos}-${pos} \${OUT}.sorted.bam | awk '{sum+=\$3} END {printf "%d", sum}')
 
     mv \${OUT}.sorted.bam \${OUT}_extracted.sorted.bam
 
@@ -83,6 +83,27 @@ process COVERAGE_RESULTS {
 }
 
 
+process MUTATED_COVERAGE_RESULTS {
+    label 'process_single'
+
+    container "staphb/samtools"
+
+    tag "Writing mutated BAM coverage to tsv"
+
+    input:
+    path(tsv)
+    val(coverage)
+
+    output:
+    path('*mutated_coverage_results.tsv'), emit: final_tsv
+
+    script:
+    """
+    echo -e "Sample\\tVariant\\tMutated Coverage\\tAlt Reads\\tExpected Alt Reads" > header.tsv
+    cat *_mutated_depth.tsv | sort -k1,1 -k2,2 > mutated_depths.tsv
+    cat header.tsv mutated_depths.tsv > ${coverage}X_mutated_coverage_results.tsv
+    """
+}
 
 /*
  * Define the `EXCLUDE_REGIONS` process that removes variant region from input BAM
@@ -136,7 +157,8 @@ process MERGE_REGIONS {
     tuple val(variant_index), 
       val(sample_id), 
       path('*_merged.sorted.bam'), 
-      val(coverage), emit: merged_bams
+      val(coverage),
+      val(variant_info), emit: merged_bams
     path('*_merged_depth.tsv'), emit: merged_tsvs
 
     script:
@@ -146,7 +168,7 @@ process MERGE_REGIONS {
     MERGED=${sample_id}_${coverage}X_${variant_index}_merged.sorted.bam
     samtools merge -o \$MERGED ${kept} ${extracted}
     samtools index \$MERGED
-    MERGED_DEPTH=\$(samtools depth -r ${genome}:${pos}-${pos} \$MERGED | awk '{sum+=\$3} END {printf "%d", sum}')
+    MERGED_DEPTH=\$(samtools depth -G 0xF04 -r ${genome}:${pos}-${pos} \$MERGED | awk '{sum+=\$3} END {printf "%d", sum}')
     echo -e "${sample_id}\\t${variant_index}\\t\$MERGED_DEPTH" > ${sample_id}_${variant_index}_merged_depth.tsv
     """
 }
@@ -162,7 +184,7 @@ process BAMSURGEON {
     tag "Running Bamsurgeon on $variant_index"
 
     input:
-    tuple val(variant_index), val(sample_id), path(bam), val(coverage), path(vcf)
+    tuple val(variant_index), val(sample_id), path(bam), val(coverage), val(variant_info), path(vcf)
     path reference
     val vaf
     val seed
@@ -173,24 +195,57 @@ process BAMSURGEON {
       path('*_mutated.bam'), 
       val(coverage), 
       val(vaf), emit: mutated_bams
+    path('*_mutated_depth.tsv'), emit: mutated_tsvs
 
     script:
+    def genome = variant_info.genome ?: "${variant_info.genome}"
+    def pos = variant_info.pos ?: "${variant_info.pos}"
     """
     samtools index ${bam[0]}
 
     bwa index $reference
 
-    bamsurgeon -p $task.cpus \\
-      -v ${vcf[0]} \\
-      -f ${bam} \\
-      -r $reference \\
-      -o ${sample_id}_${variant_index}_${coverage}X_${vaf}_mutated.bam \\
-      --mindepth 1 \\
-      --ignorepileup \\
-      --minmutreads 0 \\
-      --vaf $vaf \\
-      --coverdiff .2 \\
-      --seed $seed
+    MUTATED=${sample_id}_${variant_index}_${coverage}X_${vaf}_mutated.bam
+
+    # bamsurgeon picks reads in whole pairs, so it can overshoot the requested VAF by one read (e.g. 31 instead of 30).
+    # Retry with the next seed until the number of altered reads is exactly int(depth * VAF).
+    EXACT=false
+    for ATTEMPT in \$(seq 0 \$(( ${params.max_vaf_attempts} - 1 ))); do
+      rm -rf bamsurgeon.tmp.* bamsurgeon_logs_* \$MUTATED
+
+      bamsurgeon -p $task.cpus \\
+        -v ${vcf[0]} \\
+        -f ${bam} \\
+        -r $reference \\
+        -o \$MUTATED \\
+        --mindepth 1 \\
+        --ignorepileup \\
+        --minmutreads 0 \\
+        --vaf $vaf \\
+        --coverdiff .2 \\
+        --aligner mem \\
+        --seed \$(( ${seed} + ATTEMPT )) 2> bamsurgeon_attempt.log || { cat bamsurgeon_attempt.log >&2; exit 1; }
+
+      if awk -v v=$vaf 'index(\$0, "len(readlist):") {e = int(\$NF * v)} index(\$0, "picked:") {if (\$NF != e) bad = 1} END {exit bad}' bamsurgeon_attempt.log; then
+        EXACT=true
+        break
+      fi
+      echo "Attempt \$(( ATTEMPT + 1 )): altered read count is not int(depth * $vaf), retrying with another seed" >&2
+    done
+    cat bamsurgeon_attempt.log >&2
+    if [ "\$EXACT" = false ]; then
+      echo "WARNING: could not get an exact VAF after ${params.max_vaf_attempts} attempts for ${variant_index}" >&2
+    fi
+
+    ALT_READS=\$(awk 'index(\$0, "picked:") {print \$NF; exit}' bamsurgeon_attempt.log)
+    EXPECTED_ALT_READS=\$(awk -v v=$vaf 'index(\$0, "len(readlist):") {print int(\$NF * v); exit}' bamsurgeon_attempt.log)
+
+    # Depth of the mutated BAM at the site (sorted copy, since the output is not guaranteed to be coordinate sorted)
+    samtools sort -o check.sorted.bam \$MUTATED
+    samtools index check.sorted.bam
+    MUTATED_DEPTH=\$(samtools depth -G 0xF04 -r ${genome}:${pos}-${pos} check.sorted.bam | awk '{sum+=\$3} END {printf "%d", sum}')
+    echo -e "${sample_id}\\t${variant_index}\\t\$MUTATED_DEPTH\\t\$ALT_READS\\t\$EXPECTED_ALT_READS" > ${sample_id}_${variant_index}_mutated_depth.tsv
+    rm check.sorted.bam check.sorted.bam.bai
     """
 }
 
@@ -301,6 +356,8 @@ workflow {
   reference_ch.first(),
   params.vaf,
   params.seed)
+
+  MUTATED_COVERAGE_RESULTS(BAMSURGEON.out.mutated_tsvs.collect(), params.coverage)
 
   mutated_bams_ch = BAMSURGEON.out.mutated_bams
   //mutated_bams_ch.view() 
